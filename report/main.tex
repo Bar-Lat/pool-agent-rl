@@ -1,0 +1,278 @@
+\documentclass[12pt]{article}
+\input{article_style.tex}
+
+\title{Raport projektowy\\Uczenie się ze wzmocnieniem}
+\author{Bartosz Latusek}
+\date{2026/2027}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Informacje podstawowe}
+
+\begin{center}
+\begin{tabular}{p{0.34\textwidth}p{0.56\textwidth}}
+\toprule
+Element & Informacja \\
+\midrule
+Imię i nazwisko & Bartosz Latusek \\
+Numer albumu & 179549 \\
+Kierunek/specjalność & 3EF-DI, Sztuczna Inteligencja \\
+Tytuł projektu & Wykorzystanie uczenia się ze wzmocnieniem w uproszczonej symulacji gry w bilard \\
+Link do repozytorium & \url{https://github.com/Bar-Lat/pool-agent-rl} \\
+Data oddania & Do uzupełnienia \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Temat i cel projektu}
+
+\subsection{Opis problemu}
+Projekt dotyczy problemu decyzyjnego w uproszczonej, dwuwymiarowej symulacji gry w bilard. Środowisko stanowi prostokątny stół bilardowy o proporcjach $2:1$, ograniczony bandami i wyposażony w 4~narożne oraz 2~środkowe łuzy. Na stole znajduje się biała bila rozgrywająca oraz zestaw $N$~bil celowych. Zadanie polega na wyczyszczeniu stołu, czyli wbiciu wszystkich bil celowych do łuz przy użyciu białej bili, w minimalnej liczbie uderzeń. Pojedyncza decyzja jest podejmowana przez agenta w stanie spoczynku wszystkich bil i polega na wyborze ciągłego kąta uderzenia oraz ciągłego poziomu siły impulsu. Po wykonaniu akcji symulator realizuje funkcję przejść stanów $\delta(s, a)$, przeliczając ruch bil oraz zderzenia aż do ich całkowitego zatrzymania, po czym środowisko zwraca następny stan $s_{t+1}$ oraz wzmocnienie $r_t$.
+
+\subsection{Cel agenta}
+Celem uczenia się ze wzmocnieniem w rozważanym zadaniu jest wyznaczenie strategii optymalnej, pozwalającej na doprowadzenie środowiska do stanu terminalnego czyli wyczyszczenia stołu, w minimalnej liczbie kroków epizodu. Działanie agenta uznaje się za:
+\begin{itemize}
+    \item \textbf{Poprawne:} gdy w kolejnych krokach epizodu agent wybiera akcje prowadzące do kontaktu białej bili z bilami celowymi, unika wbicia białej bili do łuzy i osiąga cel przed przekroczeniem limitu $T_{\max}$ kroków.
+    \item \textbf{Skuteczne:} gdy uśredniona po liczbie powtórzeń eksperymentu liczba kroków potrzebnych do osiągnięcia docelowego stanu terminalnego jest mniejsza, a sumaryczne wzmocnienie wyższe niż w przypadku strategii losowej oraz zachłannej strategii bazowej.
+\end{itemize}
+
+\subsection{Uzasadnienie zastosowania uczenia się ze wzmocnieniem}
+Podstawą analizy teoretycznej zadania jest proces decyzyjny Markowa (MDP) definiowany jako czwórka $(S, A, \rho, \delta)$, co uzasadnia zastosowanie uczenia się ze wzmocnieniem z następujących powodów:
+\begin{itemize}
+    \item \textbf{Sekwencyjność decyzji:} Zadanie ma charakter epizodyczny i nie sprowadza się do pojedynczego strzału. Agent podejmuje ciąg decyzji w kolejnych stanach aż do osiągnięcia stanu terminalnego.
+    \item \textbf{Wpływ akcji na przyszły stan środowiska:} Wybór parametrów uderzenia $a_t \in A$ w stanie $s_t \in S$ bezpośrednio kształtuje układ bil w stanie następnym $s_{t+1}$, determinując trudność kolejnych zagrań.
+    \item \textbf{Optymalizacja długoterminowa:} Agresywne uderzenie może przynieść natychmiastową nagrodę za wbicie jednej bili, ale pozostawić białą bilę w niekorzystnym położeniu. Strategia optymalna $\pi^*$ musi uwzględniać ustawienie białej bili w dogodnej pozycji dla przyszłych stanów.
+    \item \textbf{Pozyskiwanie wiedzy metodą prób i błędów:} Ze względu na ciągły zbiór stanów $S$ i nieliniowość zderzeń, analityczne wyznaczenie strategii optymalnej jest nieefektywne. Zastosowanie agenta modyfikującego swoją strategię na podstawie interakcji ze środowiskiem i obserwowanych wzmocnień pozwala na wykształcenie skutecznej strategii bez ręcznego projektowania reguł sterowania.
+\end{itemize}
+
+\section{Formalizacja problemu RL/MDP}
+
+\subsection{Agent i środowisko}
+Model formalny zagadnienia stanowi proces decyzyjny Markowa opisany czwórką $(S, A, \rho, \delta)$, w którym:
+\begin{itemize}
+    \item \textbf{Agent (uczeń):} układ decyzyjny uczący się strategii $\pi: S \rightarrow A$ w ciągłej przestrzeni stanów i akcji.
+    \item \textbf{Środowisko:} deterministyczny symulator dwuwymiarowego stołu bilardowego, realizujący funkcję przejść stanów $\delta(s_t, a_t)$ oraz funkcję wzmocnienia $\rho(s_t, a_t)$.
+\end{itemize}
+
+Pojedynczy krok epizodu przebiega według schematu interakcji uczeń - środowisko:
+\begin{enumerate}
+    \item Uczeń obserwuje aktualny stan środowiska $s_t \in S$.
+    \item Na podstawie aktualnej strategii $\pi$ uczeń wybiera akcję $a_t \in A$ i aplikuje ją do środowiska.
+    \item Środowisko przekłada akcję $a_t$ na wektor prędkości początkowej białej bili i realizuje funkcję przejść $s_{t+1} = \delta(s_t, a_t)$ poprzez całkowanie równań ruchu (z krokiem $\Delta t = 0.01\text{ s}$) z uwzględnieniem tarcia i zderzeń sprężystych aż do zatrzymania wszystkich bil.
+    \item Uczeń obserwuje wzmocnienie $r_t = \rho(s_t, a_t)$ oraz następny stan $s_{t+1}$, wykorzystując te informacje do modyfikacji swojej strategii.
+    \item Krok jest powtarzany dopóki stan $s_{t+1}$ nie stanie się stanem terminalnym.
+\end{enumerate}
+
+\newpage
+\subsection{Stan lub obserwacja}
+W projekcie przyjęto pełną obserwowalność stanu środowiska w chwilach decyzyjnych (gdy wszystkie bile znajdują się w spoczynku). Zbiór stanów $S \subset \mathbb{R}^{2+11N}$ jest ciągły, gdzie $N$ oznacza liczbę bil celowych.
+
+\begin{center}
+\begin{tabular}{p{0.36\textwidth}p{0.54\textwidth}}
+\toprule
+Składowa stanu $s_t \in S$ & Znaczenie i zakres wartości \\
+\midrule
+$(x_{\text{white}}, y_{\text{white}}) \in [0, 1]^2$ & Znormalizowane współrzędne położenia białej bili względem wymiarów stołu (2 wartości). \\
+\midrule
+$(x_{i}, y_{i}) \in [0, 1]^2$ & Znormalizowane współrzędne położenia $i$-tej bili celowej ($i \in \{1, \dots, N\}$); dla bili wbitej przyjmuje się $(0, 0)$ ($2N$ wartości). \\
+\midrule
+$active_{i} \in \{0, 1\}$ & Status obecności $i$-tej bili celowej na stole: $1$ -- bila w grze, $0$ -- bila wbita do łuzy ($N$ wartości). \\
+\midrule
+$(\Delta x_{\text{w}, i}, \Delta y_{\text{w}, i}) \in [-1, 1]^2$ & Znormalizowany wektor względny od białej bili do $i$-tej bili celowej $(x_i - x_{\text{white}}, y_i - y_{\text{white}})$; dla wbitej bili wynosi $(0, 0)$ ($2N$ wartości). \\
+\midrule
+$\alpha_{i, 1}, \dots, \alpha_{i, 6} \in [-1, 1]$ & Znormalizowane kąty kierunkowe (przez $\pi$) od $i$-tej bili celowej do środków 6~łuz stołu; dla wbitej bili wynoszą $0$ ($6N$ wartości). \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Akcje}
+Zbiór dopuszczalnych akcji $A = [-1, 1]^2$ jest dwuwymiarową przestrzenią ciągłą. W każdym kroku epizodu uczeń wybiera akcję $a_t = [u_\theta, u_F] \in A$, której składowe wyznaczają fizyczne parametry uderzenia białej bili:
+
+\begin{center}
+\begin{tabular}{p{0.34\textwidth}p{0.56\textwidth}}
+\toprule
+Składowa akcji $a_t \in A$ & Opis i odwzorowanie w środowisku \\
+\midrule
+Kierunek uderzenia $u_\theta \in [-1, 1]$ & Odwzorowywany liniowo na kąt wektora prędkości początkowej białej bili: $\theta = u_\theta \cdot \pi \in [-\pi, \pi]\text{ rad}$. \\
+\midrule
+Poziom siły $u_F \in [-1, 1]$ & Odwzorowywany liniowo na mnożnik impulsu początkowego: $F = F_{\min} + \frac{u_F + 1}{2}(F_{\max} - F_{\min}) \in [0.1, 1.0]$. \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Przyjęcie progu minimalnego $F_{\min} = 0.1$ wyklucza akcje zerowe, które nie zmieniałyby stanu środowiska.
+
+\subsection{Funkcja nagrody}
+Funkcja wzmocnienia $\rho(s_t, a_t)$ przyporządkowuje każdej parze stan--akcja wartość rzeczywistą wzmocnienia $r_t$ otrzymywanego po przejściu do stanu $s_{t+1}$:
+
+\begin{equation}
+    r_t = \rho(s_t, a_t) = r_{\text{step}} + n_{\text{pot}} \cdot r_{\text{pot}} + r_{\text{clear}} + r_{\text{foul}} + r_{\text{hit}}
+\end{equation}
+
+Poszczególne składniki wzmocnienia $r_t$ zdefiniowano następująco:
+\begin{itemize}
+    \item $r_{\text{step}} = -1.0$: stałe ujemne wzmocnienie (kara za krok) wymuszające minimalizację liczby przejść od stanu początkowego do stanu terminalnego.
+    \item $n_{\text{pot}} \cdot r_{\text{pot}}$: wzmocnienie dodatnie za wbicie bil celowych w kroku $t$, gdzie $n_{\text{pot}} \in \{0, \dots, N\}$ oznacza liczbę wbitych bil, a $r_{\text{pot}} = +15.0$.
+    \item $r_{\text{clear}} = +30.0$: dodatkowe wzmocnienie za osiągnięcie docelowego stanu terminalnego (wbicie ostatniej bili celowej na stole).
+    \item $r_{\text{hit}} = +0.5$: niewielkie wzmocnienie pomocnicze za poprawne doprowadzenie do zderzenia białej bili z bilą celową.
+    \item $r_{\text{foul}}$: kara za nieprawidłowe zagranie:
+    \begin{itemize}
+        \item $-5.0$ w przypadku braku kontaktu białej bili z jakąkolwiek bilą celową,
+        \item $-20.0$ w przypadku wpadnięcia białej bili do łuzy.
+    \end{itemize}
+\end{itemize}
+
+\textbf{Uzasadnienie przyjętych wartości wzmocnień:}
+
+Wartość wzmocnienia pomocniczego $r_{\text{hit}} = +0.5$ nie równoważy kary za krok $r_{\text{step}} = -1.0$, co zapobiega uczeniu strategii suboptymalnej polegającej na wielokrotnym odbijaniu bil bez ich wbijania do łuz. Wysoka kara za wbicie białej bili przewyższa wzmocnienie za pojedynczą bilę celową, co zabezpiecza przed ryzykownymi zagraniami kończącymi epizod porażką.
+
+\subsection{Warunki zakończenia epizodu}
+Zadanie ma charakter epizodyczny. Pojedynczy epizod rozpoczyna się w stanie początkowym $s_0 = s_{\text{START}}$ i trwa do momentu osiągnięcia stanu terminalnego $s_{\text{TERMINAL}}$, którego opuszczenie nie jest możliwe. Wyróżniono trzy przypadki osiągnięcia stanu terminalnego:
+\begin{itemize}
+    \item \textbf{Sukces:} wszystkie bile celowe zostały wbite do łuz.
+    \item \textbf{Porażka:} biała bila wpadła do łuzy.
+    \item \textbf{Przekroczenie limitu kroków epizodu:} liczba wykonanych przejść w epizodzie osiągnęła maksymalną dopuszczalną wartość $t = T_{\max} $.
+\end{itemize}
+
+\subsection{Założenia i ograniczenia środowiska}
+W środowisku przyjęto następujące założenia i uproszczenia:
+\begin{itemize}
+    \item \textbf{Układ początkowy i ruch bil:} Na początku każdego epizodu bile są ustawiane w losowych miejscach stołu tak, aby na siebie nie nachodziły. Po uderzeniu bile poruszają się w sposób w pełni powtarzalny, ten sam kąt i siła w identycznym ustawieniu dadzą zawsze taki sam wynik.
+    \item \textbf{Płaski model 2D i brak rotacji:} Bile są traktowane jako płaskie krążki. Pomija się trzeci wymiar oraz rotację własną, bile nie mogą się podkręcać ani wyskakiwać poza stół.
+    \item \textbf{Uproszczona fizyka odbić i tarcia:} Bile odbijają się sprężyście od siebie nawzajem oraz od band stołu. Podczas toczenia zwalniają ze stałym oporem aż do pełnego zatrzymania.
+    \item \textbf{Możliwe korekty po pierwszych testach:} Jeżeli proces uczenia będzie przebiegał zbyt wolno, wartości punktowe nagród i kar mogą zostać skorygowane, a ciągły wybór akcji może zostać zastąpiony gęstą siatką kątów i siły.
+\end{itemize}
+
+\section{Implementacja}
+
+\subsection{Struktura repozytorium}
+
+Należy krótko opisać strukturę repozytorium i najważniejsze pliki projektu.
+
+\begin{verbatim}
+repozytorium/
+|-- src/
+|-- experiments/
+|-- report/
+|-- results/
+`-- README.md
+\end{verbatim}
+
+\subsection{Środowisko}
+
+Należy opisać sposób implementacji środowiska, w szczególności funkcje inicjalizacji epizodu oraz wykonania kroku środowiska.
+
+\subsection{Agent bazowy}
+
+Należy opisać agenta losowego, heurystycznego albo inny baseline wykorzystany do porównania z agentem uczącym się.
+
+\subsection{Agent uczący się}
+
+Należy opisać zastosowany algorytm RL lub DRL, jego parametry oraz sposób implementacji. W przypadku Q-tab należy opisać reprezentację tablicy wartości. W przypadku DRL należy opisać wejścia modelu, wyjścia modelu, architekturę oraz sposób uczenia.
+
+\section{Plan eksperymentów}
+
+Należy opisać eksperymenty zaplanowane w celu oceny działania agenta.
+
+\begin{center}
+\begin{tabular}{p{0.24\textwidth}p{0.30\textwidth}p{0.30\textwidth}}
+\toprule
+Eksperyment & Co jest zmieniane? & Co jest mierzone? \\
+\midrule
+E1 & Do uzupełnienia & Do uzupełnienia \\
+E2 & Do uzupełnienia & Do uzupełnienia \\
+E3 & Do uzupełnienia & Do uzupełnienia \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+W tej sekcji należy wskazać:
+\begin{itemize}
+    \item liczbę epizodów uczenia,
+    \item liczbę powtórzeń eksperymentu albo uzasadnienie braku powtórzeń,
+    \item parametry uczenia,
+    \item metryki oceny,
+    \item warianty środowiska, map lub funkcji nagrody,
+    \item sposób porównania z agentem bazowym.
+\end{itemize}
+
+\section{Wyniki}
+
+W tej sekcji należy przedstawić wyniki eksperymentów. Wyniki powinny być pokazane w postaci tabel, wykresów lub czytelnych zestawień.
+
+\begin{center}
+\begin{tabular}{p{0.28\textwidth}p{0.20\textwidth}p{0.20\textwidth}p{0.20\textwidth}}
+\toprule
+Wariant & Średni zwrot & Skuteczność & Długość epizodu \\
+\midrule
+Agent bazowy & Do uzupełnienia & Do uzupełnienia & Do uzupełnienia \\
+Agent RL/DRL & Do uzupełnienia & Do uzupełnienia & Do uzupełnienia \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[h]
+    \centering
+    \fbox{\parbox{0.82\textwidth}{\centering Miejsce na wykres procesu uczenia}}
+    \caption{Przykładowy wykres procesu uczenia agenta.}
+\end{figure}
+
+\section{Analiza i wnioski}
+
+Należy zinterpretować wyniki. W tej części należy odpowiedzieć m.in. na pytania:
+\begin{itemize}
+    \item Czy agent uczący się działa lepiej niż agent bazowy?
+    \item Jak zmieniało się zachowanie agenta w trakcie uczenia?
+    \item Które elementy środowiska były najtrudniejsze?
+    \item Czy funkcja nagrody prowadziła do oczekiwanego zachowania?
+    \item Czy wystąpiły przypadki niepożądanego zachowania agenta?
+    \item Jakie są najważniejsze ograniczenia rozwiązania?
+\end{itemize}
+
+\section{Instrukcja uruchomienia}
+
+Należy opisać sposób uruchomienia projektu od czystego repozytorium. Przykładowo:
+
+\begin{verbatim}
+git clone https://github.com/...
+cd nazwa-repozytorium
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+python src/main.py
+\end{verbatim}
+
+Należy również wskazać, jak odtworzyć eksperymenty oraz gdzie zapisywane są wyniki.
+
+\section{Wsparcie AI}
+
+W tej sekcji należy obowiązkowo opisać wykorzystanie narzędzi sztucznej inteligencji. Jeżeli student nie korzystał z takich narzędzi, należy wpisać jednoznaczną informację, że nie korzystano ze wsparcia AI.
+
+\begin{center}
+\begin{tabular}{p{0.13\textwidth}p{0.19\textwidth}p{0.21\textwidth}p{0.27\textwidth}}
+\toprule
+Data & Narzędzie/model & Cel użycia & Transkrypt / link / zakres \\
+\midrule
+Do uzupełnienia & Do uzupełnienia & Do uzupełnienia & Do uzupełnienia \\
+Do uzupełnienia & Do uzupełnienia & Do uzupełnienia & Do uzupełnienia \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Należy zapisać transkrypty rozmów z modelami AI wraz z datą oraz nazwą modelu. Jeżeli rozmowa odbywała się poza narzędziami programistycznymi, należy dodatkowo udostępnić całą rozmowę poprzez link, o ile użyte narzędzie umożliwia takie udostępnienie.
+
+Student powinien także wyjaśnić, które elementy wygenerowane lub zasugerowane przez AI zostały samodzielnie sprawdzone, zmodyfikowane albo odrzucone.
+
+\section{Literatura}
+
+W tej sekcji należy wskazać wykorzystane źródła: książki, artykuły naukowe, dokumentację bibliotek, materiały wykładowe oraz inne źródła użyte podczas pracy nad projektem.
+
+\begin{thebibliography}{9}
+\bibitem{sutton_barto}
+R. S. Sutton, A. G. Barto, \textit{Reinforcement Learning: An Introduction}, 2nd ed., MIT Press, 2018.
+\end{thebibliography}
+
+\end{document}

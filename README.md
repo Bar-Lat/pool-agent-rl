@@ -1,1 +1,1 @@
-# pool-agent-rl
+# Wykorzystanie uczenia się ze wzmocnieniem w uproszczonej symulacji gry w bilard
