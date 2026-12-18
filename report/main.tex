@@ -150,129 +150,65 @@ W środowisku przyjęto następujące założenia i uproszczenia:
 
 \subsection{Struktura repozytorium}
 
-Należy krótko opisać strukturę repozytorium i najważniejsze pliki projektu.
+Projekt podzielono na kilka głównych katalogów i plików, które rozdzielają symulację fizyki, środowisko RL, agentów oraz skrypty do treningu i ewaluacji:
 
 \begin{verbatim}
-repozytorium/
+pool-agent-rl/
 |-- src/
-|-- experiments/
-|-- report/
-|-- results/
-`-- README.md
+|   |-- physics.py         # symulator 2D stołu, tarcia, kolizji i łuz
+|   |-- env.py             # środowisko BilliardEnv (API Gymnasium)
+|   |-- train.py           # skrypt uczący agenta PPO
+|   |-- evaluate.py        # ewaluacja baseline'ów oraz modelu PPO
+|   |-- plot_results.py    # generowanie wykresu krzywej uczenia
+|   `-- agents/            # agenci bazowi (RandomAgent, GreedyAgent)
+|-- tests/
+|   `-- test_env.py        # testy zgodności z Gymnasium i przypadków brzegowych
+|-- results/               # zapisane modele, logi, wyniki i wykresy
+|-- report/                # raport projektowy
+|-- requirements.txt       # lista wymaganych bibliotek
+`-- README.md              # instrukcja instalacji i uruchomienia
 \end{verbatim}
 
 \subsection{Środowisko}
 
-Należy opisać sposób implementacji środowiska, w szczególności funkcje inicjalizacji epizodu oraz wykonania kroku środowiska.
+Środowisko przygotowano w klasie \texttt{BilliardEnv} (\texttt{src/env.py}), która dziedziczy po \texttt{gymnasium.Env}, oraz w module \texttt{BilliardPhysics} (\texttt{src/physics.py}), odpowiedzialnym za obsługę fizyki symulacji.
 
-\subsection{Agent bazowy}
+\begin{itemize}
+    \item \textbf{Inicjalizacja epizodu (\texttt{reset}):} Na początku każdego epizodu zerowany jest licznik kroków, a następnie losowane są pozycje białej bili i $N$ bil celowych. Wykorzystywany jest do tego generator \texttt{np\_random}. Podczas losowania sprawdzane są odległości od band, łuz oraz pozostałych bil, aby zapobiec ich nakładaniu się.
+    \item \textbf{Krok symulacji (\texttt{step}):} Funkcja przyjmuje wektor akcji $[u_\theta, u_F] \in [-1, 1]^2$, który określa kierunek i siłę uderzenia. Wartości te są następnie przeliczane na kąt $\theta \in [-\pi, \pi]$ oraz siłę $F \in [0.1, 1.0]$. Po wykonaniu uderzenia uruchamiana jest symulacja ruchu bil (\texttt{step\_until\_stopped}), która trwa do momentu zatrzymania wszystkich bil. Następnie obliczana jest nagroda i sprawdzane są warunki zakończenia epizodu. Flaga \texttt{terminated} jest ustawiana po wbiciu wszystkich bil lub białej bili, natomiast \texttt{truncated} po przekroczeniu limitu $T_{\max} = 15$ kroków.
+    \item \textbf{Testy:} Działanie środowiska sprawdzono w pliku \texttt{tests/test\_env.py}. Wykorzystano do tego funkcję \texttt{check\_env} z biblioteki \texttt{stable-baselines3} oraz testy jednostkowe obejmujące różne sytuacje, takie jak wbicie białej bili, wyczyszczenie stołu, osiągnięcie limitu kroków, odbicia od band oraz powtarzalność wyników przy użyciu tego samego \texttt{seed}.
+\end{itemize}
 
-Należy opisać agenta losowego, heurystycznego albo inny baseline wykorzystany do porównania z agentem uczącym się.
+\subsection{Agenci bazowi}
+
+W celu porównania wyników agenta uczącego się przygotowano dwóch prostszych agentów bazowych, które znajdują się w katalogu \texttt{src/agents/}:
+
+\begin{itemize}
+    \item \textbf{Agent losowy (\texttt{RandomAgent}):} Przy każdym kroku losuje kąt oraz siłę uderzenia z zakresu $[-1, 1]^2$. Nie stosuje żadnej strategii, dzięki czemu pozwala sprawdzić, jakie wyniki można uzyskać przy całkowicie przypadkowym wyborze akcji.
+
+    \item \textbf{Agent zachłanny (\texttt{GreedyAgent}):} Wykorzystuje prostą heurystykę opartą na metodzie \textit{ghost ball}. Dla każdej bili celowej i każdej z sześciu łuz oblicza punkt, w który powinna trafić biała bila, aby skierować bilę do łuzy. Następnie wybiera strzał, który najlepiej pasuje pod względem kierunku oraz łącznej odległości. Jeśli nie znajdzie odpowiedniego ustawienia, kieruje białą bilę w stronę najbliższej bili celowej.
+\end{itemize}
+
 
 \subsection{Agent uczący się}
 
-Należy opisać zastosowany algorytm RL lub DRL, jego parametry oraz sposób implementacji. W przypadku Q-tab należy opisać reprezentację tablicy wartości. W przypadku DRL należy opisać wejścia modelu, wyjścia modelu, architekturę oraz sposób uczenia.
+Algorytmem wykorzystanym do uczenia agenta jest \textbf{PPO} (\textit{Proximal Policy Optimization}) z biblioteki \texttt{stable-baselines3}. Zastosowano politykę \texttt{MlpPolicy}, opartą na wielowarstwowej sieci neuronowej. Na wejście sieci przekazywany jest wektor obserwacji o rozmiarze $2 + 11N$, natomiast na wyjściu otrzymywana jest akcja ciągła $[u_\theta, u_F] \in [-1, 1]^2$, określająca kierunek i siłę uderzenia. Proces uczenia odbywa się równolegle na czterech środowiskach, uruchamianych za pomocą funkcji \texttt{make\_vec\_env}. Całość została zaimplementowana w skrypcie \texttt{src/train.py}.
+
 
 \section{Plan eksperymentów}
 
-Należy opisać eksperymenty zaplanowane w celu oceny działania agenta.
+Celem eksperymentów jest sprawdzenie, jak agent RL radzi sobie z grą w bilard w porównaniu z prostszymi strategiami oraz jaki wpływ na jego naukę mają wybrane parametry i ustawienia środowiska.
 
 \begin{center}
-\begin{tabular}{p{0.24\textwidth}p{0.30\textwidth}p{0.30\textwidth}}
+\begin{tabular}{p{0.14\textwidth}p{0.38\textwidth}p{0.38\textwidth}}
 \toprule
 Eksperyment & Co jest zmieniane? & Co jest mierzone? \\
 \midrule
-E1 & Do uzupełnienia & Do uzupełnienia \\
-E2 & Do uzupełnienia & Do uzupełnienia \\
-E3 & Do uzupełnienia & Do uzupełnienia \\
+E1 & Porównanie agentów Random, Greedy i PPO (domyślne parametry, $N=3$, $T_{\max}=15$) & Średni zwrot, skuteczność wyczyszczenia stołu (\%) oraz średnia długość epizodu \\
+E2 & Liczba kroków uczenia i wybrane hiperparametry PPO (np. \texttt{learning\_rate}, \texttt{total\_timesteps}) & Przebieg uczenia, stabilność zbieżności oraz końcowa skuteczność agenta \\
+E3 & Poziom trudności środowiska, określany przez liczbę bil celowych $N \in \{1, 3, 5\}$ & Skuteczność, średni zwrot oraz długość epizodu dla różnych wartości $N$ \\
 \bottomrule
 \end{tabular}
 \end{center}
-
-W tej sekcji należy wskazać:
-\begin{itemize}
-    \item liczbę epizodów uczenia,
-    \item liczbę powtórzeń eksperymentu albo uzasadnienie braku powtórzeń,
-    \item parametry uczenia,
-    \item metryki oceny,
-    \item warianty środowiska, map lub funkcji nagrody,
-    \item sposób porównania z agentem bazowym.
-\end{itemize}
-
-\section{Wyniki}
-
-W tej sekcji należy przedstawić wyniki eksperymentów. Wyniki powinny być pokazane w postaci tabel, wykresów lub czytelnych zestawień.
-
-\begin{center}
-\begin{tabular}{p{0.28\textwidth}p{0.20\textwidth}p{0.20\textwidth}p{0.20\textwidth}}
-\toprule
-Wariant & Średni zwrot & Skuteczność & Długość epizodu \\
-\midrule
-Agent bazowy & Do uzupełnienia & Do uzupełnienia & Do uzupełnienia \\
-Agent RL/DRL & Do uzupełnienia & Do uzupełnienia & Do uzupełnienia \\
-\bottomrule
-\end{tabular}
-\end{center}
-
-\begin{figure}[h]
-    \centering
-    \fbox{\parbox{0.82\textwidth}{\centering Miejsce na wykres procesu uczenia}}
-    \caption{Przykładowy wykres procesu uczenia agenta.}
-\end{figure}
-
-\section{Analiza i wnioski}
-
-Należy zinterpretować wyniki. W tej części należy odpowiedzieć m.in. na pytania:
-\begin{itemize}
-    \item Czy agent uczący się działa lepiej niż agent bazowy?
-    \item Jak zmieniało się zachowanie agenta w trakcie uczenia?
-    \item Które elementy środowiska były najtrudniejsze?
-    \item Czy funkcja nagrody prowadziła do oczekiwanego zachowania?
-    \item Czy wystąpiły przypadki niepożądanego zachowania agenta?
-    \item Jakie są najważniejsze ograniczenia rozwiązania?
-\end{itemize}
-
-\section{Instrukcja uruchomienia}
-
-Należy opisać sposób uruchomienia projektu od czystego repozytorium. Przykładowo:
-
-\begin{verbatim}
-git clone https://github.com/...
-cd nazwa-repozytorium
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-python src/main.py
-\end{verbatim}
-
-Należy również wskazać, jak odtworzyć eksperymenty oraz gdzie zapisywane są wyniki.
-
-\section{Wsparcie AI}
-
-W tej sekcji należy obowiązkowo opisać wykorzystanie narzędzi sztucznej inteligencji. Jeżeli student nie korzystał z takich narzędzi, należy wpisać jednoznaczną informację, że nie korzystano ze wsparcia AI.
-
-\begin{center}
-\begin{tabular}{p{0.13\textwidth}p{0.19\textwidth}p{0.21\textwidth}p{0.27\textwidth}}
-\toprule
-Data & Narzędzie/model & Cel użycia & Transkrypt / link / zakres \\
-\midrule
-Do uzupełnienia & Do uzupełnienia & Do uzupełnienia & Do uzupełnienia \\
-Do uzupełnienia & Do uzupełnienia & Do uzupełnienia & Do uzupełnienia \\
-\bottomrule
-\end{tabular}
-\end{center}
-
-Należy zapisać transkrypty rozmów z modelami AI wraz z datą oraz nazwą modelu. Jeżeli rozmowa odbywała się poza narzędziami programistycznymi, należy dodatkowo udostępnić całą rozmowę poprzez link, o ile użyte narzędzie umożliwia takie udostępnienie.
-
-Student powinien także wyjaśnić, które elementy wygenerowane lub zasugerowane przez AI zostały samodzielnie sprawdzone, zmodyfikowane albo odrzucone.
-
-\section{Literatura}
-
-W tej sekcji należy wskazać wykorzystane źródła: książki, artykuły naukowe, dokumentację bibliotek, materiały wykładowe oraz inne źródła użyte podczas pracy nad projektem.
-
-\begin{thebibliography}{9}
-\bibitem{sutton_barto}
-R. S. Sutton, A. G. Barto, \textit{Reinforcement Learning: An Introduction}, 2nd ed., MIT Press, 2018.
-\end{thebibliography}
 
 \end{document}
